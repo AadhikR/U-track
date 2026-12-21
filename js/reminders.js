@@ -16,7 +16,7 @@ export async function ask() {
 }
 
 async function show(title, body, id) {
-  const opts = { body, tag: 'ut-' + id, data: { id }, icon: 'icons/ut-192.png', badge: 'icons/ut-192.png' };
+  const opts = { body, tag: 'ut-' + id, data: { id }, icon: 'icons/book-192.png', badge: 'icons/book-192.png' };
   try {
     const reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration());
     if (reg) { await reg.showNotification(title, opts); return; }

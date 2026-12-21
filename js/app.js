@@ -723,7 +723,7 @@ const actions = {
   },
   'test-notify': async () => {
     const reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration());
-    const opts = { body: 'Reminders are working.', icon: 'icons/ut-192.png' };
+    const opts = { body: 'Reminders are working.', icon: 'icons/book-192.png' };
     try { reg ? await reg.showNotification('U-track', opts) : new Notification('U-track', opts); } catch { toast('Couldn’t show a notification here'); }
   },
   export: async () => {

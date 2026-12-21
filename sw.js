@@ -1,10 +1,10 @@
 // Offline support. App files: network first (so updates show up), cache as fallback.
 // Fonts: cache first. Bump CACHE when publishing to clear old copies.
-const CACHE = 'u-track-v1';
+const CACHE = 'u-track-v2';
 const SHELL = [
   './', './index.html', './css/app.css', './manifest.webmanifest',
   './js/app.js', './js/calc.js', './js/db.js', './js/importer.js', './js/reminders.js',
-  './icons/ut-180.png', './icons/ut-192.png', './icons/ut-512.png',
+  './icons/book-180.png', './icons/book-192.png', './icons/book-512.png',
 ];
 
 self.addEventListener('install', (e) => {

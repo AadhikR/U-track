@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#121213"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" transform="translate(256 268.9) scale(1.15) translate(-256 -262)">
+    <!-- top page: light pink -->
+    <path d="M132 222 C178 204 222 212 242 244" stroke="#FCD3DC" stroke-width="18"/>
+    <path d="M380 222 C334 204 290 212 270 244" stroke="#FCD3DC" stroke-width="18"/>
+    <!-- middle page: app pink -->
+    <path d="M102 260 C160 236 220 244 248 280" stroke="#F9AFBE" stroke-width="20"/>
+    <path d="M410 260 C352 236 292 244 264 280" stroke="#F9AFBE" stroke-width="20"/>
+    <!-- cover: grey, dipping at the spine -->
+    <path d="M78 298 C150 272 214 278 238 304 Q256 324 274 304 C298 278 362 272 434 298" stroke="#9C979B" stroke-width="22"/>
+  </g>
+</svg>
