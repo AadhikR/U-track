@@ -203,8 +203,9 @@ function viewHome() {
   const done = tasks.filter(isDone).length, open = tasks.filter((t) => !isDone(t));
   const over = open.filter((t) => C.daysLeft(t) != null && C.daysLeft(t) < 0);
   const week = open.filter((t) => { const d = C.daysLeft(t); return d != null && d >= 0 && d <= 7; });
-  const graded = subs.map((s) => C.subjectStats(tasksOf(s.id))).filter((x) => x.gradedW > 0);
-  const avg = graded.length ? graded.reduce((a, x) => a + x.avg, 0) / graded.length : null;
+  // a subject's final mark if results are out, otherwise its average on marked work so far
+  const marks = subs.map((s) => { if (s.final != null) return s.final; const x = C.subjectStats(tasksOf(s.id)); return x.gradedW ? x.avg : null; }).filter((m) => m != null);
+  const avg = marks.length ? marks.reduce((a, m) => a + m, 0) / marks.length : null;
   const p = tasks.length ? done / tasks.length : 0;
   const next = open.slice().sort(byDue).slice(0, 5);
 
@@ -347,8 +348,14 @@ function viewCalc() {
 
   const chips = `<div class="chips">${subs.map((x) => `<button class="chip ${x.id === s.id ? 'on' : ''}" style="${subjStyle(x)}" data-action="calc-subj" data-id="${x.id}"><span class="swatch"></span>${esc(x.code)}</button>`).join('')}</div>`;
 
+  // once results are out, the subject's final mark is the answer; assignment maths is only a guide
+  const fin = s.final, letter = fin != null ? (s.letter || bandLabel(fin)) : '';
   let verdict, cls = '';
-  if (st.totalW === 0) { verdict = 'Add weightings to this subject’s assignments to see what you need.'; }
+  if (fin != null) {
+    verdict = fin >= target ? `Final mark <b>${n1(fin)}%</b>${letter ? ` (${esc(letter)})` : ''}. That beats your ${target}% target by ${n1(fin - target)}.`
+      : `Final mark <b>${n1(fin)}%</b>${letter ? ` (${esc(letter)})` : ''}, ${n1(target - fin)} short of your ${target}% target.`;
+    cls = fin >= target ? 'good' : 'bad';
+  } else if (st.totalW === 0) { verdict = 'Add weightings to this subject’s assignments to see what you need.'; }
   else if (st.earned >= target) { verdict = `You’ve already locked in ${target}%. Anything from here is a bonus.`; cls = 'good'; }
   else if (st.openW <= 0) { verdict = `All work is marked. You finished ${n1(target - st.earned)} marks short of ${target}%.`; cls = 'bad'; }
   else if (need > 100) { verdict = `Not reachable: even 100% on the rest gets you ${n1(st.max)}%.`; cls = 'bad'; }
@@ -358,10 +365,12 @@ function viewCalc() {
     <div class="hero-grid">
       <div>
         <p class="hero-label">${esc(s.code)} · ${esc(s.name || '')}</p>
-        <p class="hero-num">${n1(st.earned)}<small>% banked</small></p>
-        <span class="pill-soft">${st.gradedW ? `${n1(st.avg)}% average on ${n1(st.gradedW)}% marked` : 'Nothing marked yet'}</span>
+        ${fin != null ? `<p class="hero-num">${n1(fin)}<small>% final</small></p>
+        <span class="pill-soft">${ic(I.check)}${st.gradedW ? `Assignments add up to ${n1(st.earned)}%` : 'Final mark from results'}</span>` : `<p class="hero-num">${n1(st.earned)}<small>% banked</small></p>
+        <span class="pill-soft">${st.gradedW ? `${n1(st.avg)}% average on ${n1(st.gradedW)}% marked` : 'Nothing marked yet'}</span>`}
       </div>
-      <div class="ring-wrap">${ring(st.totalW ? st.earned / 100 : 0)}<span class="ring-in"><b>${need > 100 || !st.openW ? '–' : Math.ceil(need)}</b><small>needed</small></span></div>
+      <div class="ring-wrap">${fin != null ? `${ring(fin / 100)}<span class="ring-in"><b>${esc(letter || '✓')}</b><small>final</small></span>`
+        : `${ring(st.totalW ? st.earned / 100 : 0)}<span class="ring-in"><b>${need > 100 || !st.openW ? '–' : Math.ceil(need)}</b><small>needed</small></span>`}</div>
     </div>
   </section>`;
 
@@ -373,17 +382,18 @@ function viewCalc() {
     </div>
     <p class="verdict ${cls}">${verdict}</p>
     <div class="meter" aria-hidden="true">
-      <i class="m-earned" style="width:${Math.min(100, st.earned)}%"></i>
-      <i class="m-open" style="left:${Math.min(100, st.earned)}%;width:${Math.min(100 - Math.min(100, st.earned), st.openW)}%"></i>
+      <i class="m-earned" style="width:${Math.min(100, fin ?? st.earned)}%"></i>
+      ${fin != null ? '' : `<i class="m-open" style="left:${Math.min(100, st.earned)}%;width:${Math.min(100 - Math.min(100, st.earned), st.openW)}%"></i>`}
       <b class="m-target" style="left:${Math.min(100, target)}%"></b>
     </div>
-    <div class="legend"><span><i class="l-earned"></i>Banked ${n1(st.earned)}%</span><span><i class="l-open"></i>Still open ${n1(st.openW)}%</span><span><i class="l-target"></i>Target ${target}%</span><span>Max possible ${n1(st.max)}%</span></div>
-    ${Math.abs(st.totalW - 100) > 0.5 && st.totalW > 0 ? `<p class="fine warn-t">Weightings add up to ${n1(st.totalW)}%, not 100%. Check them in Assignments.</p>` : ''}
+    <div class="legend">${fin != null ? `<span><i class="l-earned"></i>Final ${n1(fin)}%</span><span><i class="l-target"></i>Target ${target}%</span>`
+      : `<span><i class="l-earned"></i>Banked ${n1(st.earned)}%</span><span><i class="l-open"></i>Still open ${n1(st.openW)}%</span><span><i class="l-target"></i>Target ${target}%</span><span>Max possible ${n1(st.max)}%</span>`}</div>
+    ${fin == null && Math.abs(st.totalW - 100) > 0.5 && st.totalW > 0 ? `<p class="fine warn-t">Weightings add up to ${n1(st.totalW)}%, not 100%. Check them in Assignments.</p>` : ''}
   </section>`;
 
   const rows = tasks.map((t) => {
     const p = C.pct(t), w = t.weight || 0;
-    const needMarks = p == null && t.total && need <= 100 && st.openW ? (need / 100) * t.total : null;
+    const needMarks = fin == null && p == null && t.total && need <= 100 && st.openW ? (need / 100) * t.total : null;
     return `<div class="calc-row ${p != null ? 'graded' : ''}">
       <div class="cr-title"><b>${esc(t.title)}</b><span class="muted">${n1(w)}% · ${t.total != null ? 'out of ' + n1(t.total) : 'set total marks'}${p != null ? ` · ${n1(p)}% → ${n1((w * p) / 100)} pts` : needMarks != null ? ` · need ≈ ${n1(needMarks)}/${n1(t.total)}` : ''}</span></div>
       <label class="cr-in"><span>Score</span><input type="number" inputmode="decimal" step="0.5" min="0" value="${t.score ?? ''}" placeholder="–" data-action="score-input" data-id="${t.id}" ${t.total ? '' : 'disabled'} aria-label="Score for ${esc(t.title)}"></label>
