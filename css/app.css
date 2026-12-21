@@ -431,3 +431,16 @@ body.locked main { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- account ---------- */
+.account { background: var(--card-2); border-radius: 18px; padding: 2px 16px 16px; margin-top: 14px; }
+.account h3 { margin-top: 14px; }
+.account .form input { background: var(--card-3) !important; }
+.acct { display: flex; align-items: center; gap: 12px; }
+.acct > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.acct b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sync-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
+.sync-dot.synced { background: var(--low); }
+.sync-dot.syncing { background: var(--pink); animation: fade 1s ease-in-out infinite alternate; }
+.sync-dot.error { background: var(--hi); }
+.sync-dot.offline { background: var(--mid); }

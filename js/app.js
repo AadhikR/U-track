@@ -3,6 +3,7 @@ import { loadState, saveState, persist } from './db.js';
 import * as C from './calc.js';
 import * as R from './reminders.js';
 import { readTracker } from './importer.js';
+import * as S from './sync.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -41,7 +42,60 @@ let state;
 let tab = localStorage.getItem('tab') || 'home';
 const ui = { subj: 'all', show: 'todo', sort: 'due', cal: null, day: C.isoDate(), calcSubj: null, whatIf: {}, openTerms: {} };
 
-const save = () => saveState(state);
+// Every save stamps what changed (for sync), stores locally, then sends it to the account if signed in.
+let snap = { items: {}, meta: '' };
+async function save() {
+  S.stamp(state, snap);
+  snap = S.snapshot(state);
+  await saveState(state);
+  schedulePush();
+}
+
+// ---------- account sync ----------
+let pushTimer, pushing = false;
+function schedulePush(ms = 1200) {
+  if (!S.status.user) return;
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(pushNow, ms);
+}
+async function pushNow() {
+  if (!S.status.user || pushing) return;
+  pushing = true;
+  try { const m = await S.push(state); if (m) await adopt(m); }
+  catch { /* status shows the error; retried on the next change, focus or reconnect */ }
+  finally { pushing = false; refreshAccount(); }
+}
+// Take in data from the account without stamping it as a local edit.
+async function adopt(remote) {
+  const merged = S.merge(S.synced(state), remote);
+  if (S.same(state, merged)) return;
+  Object.assign(state, merged);
+  snap = S.snapshot(state);
+  await saveState(state);
+  rerender();
+}
+async function onAuth(user) {
+  if (user) {
+    if (state.owner && state.owner !== user.uid) {
+      // another account's data is on this device (they signed out without clearing): start clean
+      const keep = { notified: {} };
+      state = { ...defaultState(), ...keep };
+      state.terms = []; state.termId = null;
+    }
+    state.owner = user.uid;
+    snap = S.snapshot(state);
+    await saveState(state);
+    S.listen((remote) => adopt(remote));
+    await pushNow();
+    if (!state.terms.length) { const d = defaultState(); state.terms = d.terms; state.termId = d.termId; await save(); }
+    render();
+  }
+  refreshAccount();
+}
+function refreshAccount() {
+  const box = $('#account-box');
+  if (box) box.innerHTML = accountBox();
+}
 
 // ---------- lookups ----------
 const term = () => state.terms.find((t) => t.id === state.termId) || state.terms[0];
@@ -528,9 +582,36 @@ function listEditor(key, label) {
   <form class="inline-add" data-form="opt-add"><input type="hidden" name="k" value="${key}"><input name="v" placeholder="Add ${label.toLowerCase().replace(/s$/, '')}"><button class="btn ghost sm">Add</button></form></div>`;
 }
 
+function accountBox() {
+  const st = S.status, u = st.user;
+  if (!u) {
+    return `<h3>Account</h3>
+    <p class="fine">Sign in to use the same data on your phone and laptop. Without an account, everything stays on this device.</p>
+    <form class="form" data-form="auth">
+      <label>Email <input name="email" type="email" autocomplete="username" inputmode="email" required></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" minlength="6" required></label>
+      <div class="sheet-actions" style="margin-top:4px">
+        <button class="btn">Sign in</button>
+        <button type="button" class="btn ghost" data-action="auth-up">Create account</button>
+        <button type="button" class="link" data-action="auth-reset">Forgot password?</button>
+      </div>
+    </form>`;
+  }
+  const when = st.at ? st.at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  const line = { syncing: 'Syncing…', synced: `Synced${when ? ' at ' + when : ''}`, offline: 'Offline. Changes sync when you’re back online.', error: `Couldn’t sync: ${esc(st.error)}`, off: 'Connecting…' }[st.state] || '';
+  return `<h3>Account</h3>
+    <p class="acct"><span class="sync-dot ${st.state}"></span><span><b>${esc(u.email)}</b><small class="muted">${line}</small></span></p>
+    <div class="sheet-actions">
+      <button class="btn ghost" data-action="sync-now">Sync now</button>
+      <button class="btn ghost" data-action="sign-out">Sign out</button>
+      <button class="btn danger" data-action="sign-out-clear">Sign out and clear this device</button>
+    </div>`;
+}
+
 function settingsSheet() {
   const st = state.settings;
   return `<h2 id="sheet-title">Settings</h2>
+  ${S.configured() ? `<div id="account-box" class="account">${accountBox()}</div>` : ''}
   <form class="form" data-form="settings">
     <label>Your name <input name="name" value="${esc(st.name)}" placeholder="For the greeting"></label>
     <label>Current term <select name="termId">${state.terms.map((t) => `<option value="${t.id}" ${t.id === state.termId ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
@@ -730,10 +811,41 @@ const actions = {
     await saveFile(`u-track-backup-${C.isoDate()}.json`, JSON.stringify(state, null, 1), 'application/json');
   },
   wipe: async () => {
-    if (!confirm('Erase every term, subject and assignment on this device? Save a backup first if you might want them back.')) return;
-    state = defaultState(); await save(); closeSheet(); render(); toast('All data erased');
+    const acct = S.status.user ? ' and from your account on every device' : ' on this device';
+    if (!confirm(`Erase every term, subject and assignment${acct}? Save a backup first if you might want them back.`)) return;
+    const owner = state.owner;
+    state = defaultState(); state.owner = owner; await save(); closeSheet(); render(); toast('All data erased');
+  },
+  'auth-up': async (el) => authDo(el.closest('form'), 'up'),
+  'auth-reset': async (el) => {
+    const email = el.closest('form').email.value.trim();
+    if (!email) return toast('Type your email first, then tap Forgot password');
+    try { await S.resetPassword(email); toast('Password reset email sent. Check your inbox.', 4500); }
+    catch (e) { toast(S.errorText(e), 4500); }
+  },
+  'sync-now': () => pushNow(),
+  'sign-out': async () => { await S.signOut(); refreshAccount(); toast('Signed out. Your data stays on this device.'); },
+  'sign-out-clear': async () => {
+    if (!confirm('Sign out and remove your data from this device? It stays in your account, so signing in again brings it back.')) return;
+    clearTimeout(pushTimer);
+    await pushNow();
+    await S.signOut();
+    state = defaultState();
+    snap = S.snapshot(state);
+    await saveState(state);
+    closeSheet(); render(); toast('Signed out and cleared this device');
   },
 };
+
+async function authDo(f, mode) {
+  const email = f.email.value.trim(), pw = f.password.value;
+  if (!email || !pw) return toast('Enter your email and a password');
+  toast(mode === 'up' ? 'Creating your account…' : 'Signing in…', 0);
+  try {
+    await (mode === 'up' ? S.signUp(email, pw) : S.signIn(email, pw));
+    toast(mode === 'up' ? 'Account created. This device’s data is now in your account.' : 'Signed in. Syncing your data…', 4000);
+  } catch (e) { toast(S.errorText(e), 5000); }
+}
 
 function readNum(v) { return C.num(v); }
 function comboValue(f, name, listKey) {
@@ -821,6 +933,7 @@ const forms = {
     await save(); openSheet(settingsSheet()); $('.sheet-panel').scrollTop = 9999;
   },
   noop: () => {},
+  auth: (f) => authDo(f, 'in'),
 };
 
 async function importBackup(file) {
@@ -971,8 +1084,14 @@ async function init() {
   state.notified ||= {};
   if (!state.terms.length) { state.terms = d.terms; state.termId = d.termId; }
   if (!state.terms.some((t) => t.id === state.termId)) state.termId = state.terms[0].id;
-  save();
+  snap = S.snapshot(state); // what's loaded counts as unchanged
+  saveState(state);
   persist();
+  if (S.configured()) {
+    S.watchAuth(onAuth);
+    window.addEventListener('online', () => schedulePush(0));
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) schedulePush(300); });
+  }
   fixTopInset();
   window.addEventListener('resize', fixTopInset);
   if (!views[tab]) tab = 'home';

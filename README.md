@@ -30,6 +30,15 @@ open or running in the background. For reminders that always arrive, use **Add t
 events carry the same alarms, and your phone's or laptop's calendar delivers them.
 On iPhone, notifications need U-track added to the Home Screen first.
 
+## Accounts and sync (optional)
+Sign in under Settings → Account to use the same data on phone and laptop. Each account sees only its own data
+(`firestore.rules`). Without signing in, everything stays on the device. Edits made offline sync when you're back
+online; if two devices changed the same assignment, the newer edit wins.
+
+Setup (once, by the repo owner): create a free Firebase project, turn on Authentication → Email/Password, create a
+Firestore database and publish the rules from `firestore.rules`, add a Web app and paste its config into
+`js/firebase-config.js`. Add `aadhikr.github.io` under Authentication → Settings → Authorized domains.
+
 ## Backup
 Removing the Home Screen app deletes its data. Settings → Save backup writes a JSON file; Restore from file merges it back.
 Keep your exports out of this repo: it's public.

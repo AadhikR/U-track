@@ -1,9 +1,9 @@
 // Offline support. App files: network first (so updates show up), cache as fallback.
 // Fonts: cache first. Bump CACHE when publishing to clear old copies.
-const CACHE = 'u-track-v2';
+const CACHE = 'u-track-v3';
 const SHELL = [
   './', './index.html', './css/app.css', './manifest.webmanifest',
-  './js/app.js', './js/calc.js', './js/db.js', './js/importer.js', './js/reminders.js',
+  './js/app.js', './js/calc.js', './js/db.js', './js/importer.js', './js/reminders.js', './js/sync.js', './js/firebase-config.js',
   './icons/book-180.png', './icons/book-192.png', './icons/book-512.png',
 ];
 
@@ -26,7 +26,7 @@ self.addEventListener('fetch', (e) => {
     );
     return;
   }
-  if (/fonts\.(googleapis|gstatic)\.com$/.test(url.hostname)) {
+  if (/fonts\.(googleapis|gstatic)\.com$/.test(url.hostname) || (url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/'))) {
     e.respondWith(
       caches.match(req).then((hit) => hit || fetch(req).then((res) => {
         const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); return res;
