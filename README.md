@@ -18,6 +18,8 @@ No account, no server: everything is stored on your device (IndexedDB).
 
 ## Terms
 Settings → Start a new term. The old term stays in the Archive; switch back any time.
+To record earlier terms, use **Add a past term** in the Archive (or Settings), then add its subjects, final marks
+and assignment scores. Terms are ordered by the month they started.
 
 ## Importing your Google Sheet
 In Google Sheets: File → Download → Comma-separated values. In U-track: Settings → Import Google Sheets CSV.

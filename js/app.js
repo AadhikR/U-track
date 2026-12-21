@@ -18,7 +18,7 @@ function defaultState() {
   const termId = uid();
   return {
     v: 1,
-    terms: [{ id: termId, name: 'Current term' }],
+    terms: [{ id: termId, name: 'Current term', start: C.isoDate().slice(0, 7) }],
     termId,
     subjects: [],
     tasks: [],
@@ -99,6 +99,10 @@ function refreshAccount() {
 
 // ---------- lookups ----------
 const term = () => state.terms.find((t) => t.id === state.termId) || state.terms[0];
+// Terms newest first, by the month they started (terms without one sort as oldest).
+const sortedTerms = () => state.terms.map((t, i) => [t, i]).sort((a, b) => (b[0].start || '').localeCompare(a[0].start || '') || b[1] - a[1]).map(([t]) => t);
+const termOptions = (sel) => sortedTerms().map((t) => `<option value="${t.id}" ${t.id === sel ? 'selected' : ''}>${esc(t.name)}</option>`).join('');
+const monthLabel = (ym) => { if (!/^\d{4}-\d{2}$/.test(ym || '')) return ''; const [y, m] = ym.split('-').map(Number); return `${C.MONTHS[m - 1].slice(0, 3)} ${y}`; };
 const subjectsOf = (termId) => state.subjects.filter((s) => s.termId === termId);
 const curSubjects = () => subjectsOf(state.termId);
 const subjectOf = (t) => state.subjects.find((s) => s.id === t.subjectId);
@@ -400,7 +404,7 @@ function viewCalc() {
 
 // ---------- ARCHIVE ----------
 function viewArchive() {
-  const terms = state.terms.slice().reverse();
+  const terms = sortedTerms();
   const allSubs = state.subjects;
   const overall = C.wam(allSubs);
   const finals = allSubs.filter((s) => s.final != null);
@@ -415,7 +419,7 @@ function viewArchive() {
     const subs = subjectsOf(tm.id), w = C.wam(subs), cur = tm.id === state.termId;
     const open = ui.openTerms[tm.id] ?? cur;
     return `<details class="card term" ${open ? 'open' : ''} data-term="${tm.id}">
-      <summary><span><b>${esc(tm.name)}</b>${cur ? '<span class="cur">Current</span>' : ''}<small class="muted">${subs.length} subject${subs.length === 1 ? '' : 's'}</small></span>
+      <summary><span><b>${esc(tm.name)}</b>${cur ? '<span class="cur">Current</span>' : ''}<small class="muted">${tm.start ? monthLabel(tm.start) + ' · ' : ''}${subs.length} subject${subs.length === 1 ? '' : 's'}</small></span>
         <span class="term-wam">${w == null ? '' : `<b>${n1(w)}</b><small>WAM</small>`}${ic(I.right, 'chev')}</span></summary>
       <div class="term-body">
         ${subs.length ? subs.map((s) => {
@@ -433,13 +437,15 @@ function viewArchive() {
         }).join('') : '<p class="empty">No subjects in this term.</p>'}
         <div class="sheet-actions">
           <button class="btn ghost sm" data-action="new-subject" data-term="${tm.id}">${ic(I.plus)}Add subject</button>
+          ${subs.length ? `<button class="btn ghost sm" data-action="new-task" data-term="${tm.id}">${ic(I.plus)}Add assignment</button>` : ''}
           ${cur ? '' : `<button class="btn ghost sm" data-action="make-current" data-id="${tm.id}">Make current term</button>`}
-          <button class="btn ghost sm" data-action="edit-term" data-id="${tm.id}">${ic(I.edit)}Rename</button>
+          <button class="btn ghost sm" data-action="edit-term" data-id="${tm.id}">${ic(I.edit)}Edit term</button>
         </div>
       </div>
     </details>`;
   };
-  return head + top + terms.map(termBlock).join('');
+  const past = `<button class="add-past" data-action="past-term">${ic(I.plus)}<span><b>Add a past term</b><small>Record subjects and final marks from earlier terms</small></span></button>`;
+  return head + top + terms.map(termBlock).join('') + past;
 }
 
 const views = { home: viewHome, tasks: viewTasks, calendar: viewCalendar, calc: viewCalc, archive: viewArchive };
@@ -459,14 +465,14 @@ function offsetChips(name, chosen) {
 }
 
 function taskForm(t = {}, preset = {}) {
-  const subs = curSubjects();
-  const sid = t.subjectId || preset.subjectId || (ui.subj !== 'all' ? ui.subj : subs[0] && subs[0].id);
+  const subs = preset.termId ? subjectsOf(preset.termId) : curSubjects();
+  const sid = t.subjectId || preset.subjectId || (!preset.termId && ui.subj !== 'all' ? ui.subj : subs[0] && subs[0].id);
   const editing = !!t.id;
   const rem = t.remind || state.settings.remind.offsets;
   return `<h2 id="sheet-title">${editing ? 'Edit assignment' : 'New assignment'}</h2>
   <form class="form" data-form="task">
     <input type="hidden" name="id" value="${t.id || ''}">
-    <label>Subject <select name="subjectId" required>${(editing ? state.subjects.filter((s) => s.termId === (subjectOf(t) || {}).termId) : subs).map((s) => `<option value="${s.id}" ${s.id === sid ? 'selected' : ''}>${esc(s.code)}${s.name ? ' · ' + esc(s.name) : ''}</option>`).join('')}</select></label>
+    <label>Subject <select name="subjectId" required>${(editing ? subjectsOf((subjectOf(t) || {}).termId) : subs).map((s) => `<option value="${s.id}" ${s.id === sid ? 'selected' : ''}>${esc(s.code)}${s.name ? ' · ' + esc(s.name) : ''}</option>`).join('')}</select></label>
     <label>Assignment <input name="title" required value="${esc(t.title || '')}" placeholder="Assessment Task 1: Essay"></label>
     <div class="two">
       <label>Due date <input type="date" name="due" value="${t.due || preset.due || ''}"></label>
@@ -534,7 +540,7 @@ function subjectForm(s = {}, termId = state.termId) {
         <label class="sw custom" title="Pick any colour"><input type="radio" name="color" value="custom" ${COLORS.map((c) => c.toLowerCase()).includes(color.toLowerCase()) ? '' : 'checked'}><input type="color" name="customColor" value="${esc(color)}" aria-label="Custom colour"></label>
       </div>
     </div>
-    <label>Term <select name="termId">${state.terms.map((t) => `<option value="${t.id}" ${t.id === (s.termId || termId) ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
+    <label>Term <select name="termId">${termOptions(s.termId || termId)}</select></label>
     <label>Target mark % <input name="target" inputmode="decimal" value="${s.target ?? ''}" placeholder="Default (${state.settings.target}%)"></label>
     <h3>Final grade</h3>
     <div class="two">
@@ -546,14 +552,17 @@ function subjectForm(s = {}, termId = state.termId) {
   </form>`;
 }
 
-function termForm(t = {}) {
-  return `<h2 id="sheet-title">${t.id ? 'Rename term' : 'Start a new term'}</h2>
-  ${t.id ? '' : '<p class="muted">Your current term and its marks move to the Archive. You can switch back any time.</p>'}
+function termForm(t = {}, past = false) {
+  const thisMonth = C.isoDate().slice(0, 7);
+  return `<h2 id="sheet-title">${t.id ? 'Edit term' : past ? 'Add a past term' : 'Start a new term'}</h2>
+  ${t.id ? '' : past ? '<p class="muted">For terms you’ve already finished. It goes into the Archive, where you can add its subjects, final marks and assignment scores.</p>'
+    : '<p class="muted">Your current term and its marks move to the Archive. You can switch back any time.</p>'}
   <form class="form" data-form="term">
     <input type="hidden" name="id" value="${t.id || ''}">
-    <label>Name <input name="name" required value="${esc(t.name || '')}" placeholder="Y2 T2"></label>
-    ${t.id ? '' : '<label class="row-check"><input type="checkbox" name="makeCurrent" checked> Make it the current term</label>'}
-    <button class="btn wide">${t.id ? 'Save' : 'Create term'}</button>
+    <label>Name <input name="name" required value="${esc(t.name || '')}" placeholder="${past ? 'Y1 T2' : 'Y2 T2'}"></label>
+    <label>Started <input type="month" name="start" value="${esc(t.start || (past ? '' : thisMonth))}" max="${past ? thisMonth : ''}" placeholder="2025-07" ${past ? 'required' : ''}><span class="fine" style="margin:0">Used to put terms in order in the Archive.</span></label>
+    ${t.id ? '' : `<label class="row-check"><input type="checkbox" name="makeCurrent" ${past ? '' : 'checked'}> Make it the current term</label>`}
+    <button class="btn wide">${t.id ? 'Save' : past ? 'Add past term' : 'Create term'}</button>
     ${t.id && state.terms.length > 1 ? `<button type="button" class="btn danger" data-action="delete-term" data-id="${t.id}">Delete term and everything in it</button>` : ''}
   </form>`;
 }
@@ -614,7 +623,7 @@ function settingsSheet() {
   ${S.configured() ? `<div id="account-box" class="account">${accountBox()}</div>` : ''}
   <form class="form" data-form="settings">
     <label>Your name <input name="name" value="${esc(st.name)}" placeholder="For the greeting"></label>
-    <label>Current term <select name="termId">${state.terms.map((t) => `<option value="${t.id}" ${t.id === state.termId ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
+    <label>Current term <select name="termId">${termOptions(state.termId)}</select></label>
     <label>Default target mark % <input name="target" inputmode="decimal" value="${st.target}"></label>
     <div class="label-like">Grade bands (lowest mark for each)
       <div class="bands">${st.bands.map((b, i) => `<span><input name="bl${i}" value="${esc(b.label)}" aria-label="Band name"><input name="bm${i}" inputmode="decimal" value="${b.min}" aria-label="Lowest mark"></span>`).join('')}</div>
@@ -622,7 +631,7 @@ function settingsSheet() {
     <button class="btn wide">Save settings</button>
   </form>
   <div class="settings-sec"><h3>Terms</h3>
-    <div class="sheet-actions"><button class="btn ghost" data-action="new-term">${ic(I.plus)}Start a new term</button><button class="btn ghost" data-action="edit-term" data-id="${state.termId}">${ic(I.edit)}Rename current term</button></div>
+    <div class="sheet-actions"><button class="btn ghost" data-action="new-term">${ic(I.plus)}Start a new term</button><button class="btn ghost" data-action="past-term">${ic(I.plus)}Add a past term</button><button class="btn ghost" data-action="edit-term" data-id="${state.termId}">${ic(I.edit)}Edit current term</button></div>
   </div>
   <div class="settings-sec"><h3>Dropdown options</h3>
     ${listEditor('types', 'Types')}${listEditor('statuses', 'Statuses')}${listEditor('where', 'Where to submit')}
@@ -648,7 +657,7 @@ function importSheet() {
   </ol>
   <p class="fine">Columns are matched by their headings: Subject, Assignment, Status, Due Date, Priority Level, Type, Total Marks, Weightage, Where, Notes, Link. Subjects are created for you, each with its own colour.</p>
   <form class="form" data-form="noop">
-    <label>Into term <select id="imp-term"><option value="__new">A new term…</option>${state.terms.map((t) => `<option value="${t.id}" ${t.id === state.termId ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
+    <label>Into term <select id="imp-term"><option value="__new">A new term…</option>${termOptions(state.termId)}</select></label>
     <label id="imp-name-l" hidden>New term name <input id="imp-name" placeholder="Y2 T1"></label>
     <label class="btn wide file">Choose CSV file<input type="file" accept=".csv,text/csv" data-action="import-csv" hidden></label>
   </form>`;
@@ -730,7 +739,11 @@ const actions = {
   reminders: () => openSheet(remindersSheet()),
   'import-open': () => openSheet(importSheet()),
   'goto-tasks': (el) => { ui.show = el.dataset.show || 'todo'; ui.subj = 'all'; go('tasks'); },
-  'new-task': (el) => { if (!curSubjects().length) return actions['new-subject'](el); openSheet(taskForm({}, { due: el.dataset.due })); },
+  'new-task': (el) => {
+    const termId = el.dataset.term || state.termId;
+    if (!subjectsOf(termId).length) return openSheet(subjectForm({}, termId));
+    openSheet(taskForm({}, { due: el.dataset.due, termId: el.dataset.term }));
+  },
   'edit-task': (el) => openSheet(taskForm(state.tasks.find((t) => t.id === el.dataset.id))),
   'open-task': (el) => { const t = state.tasks.find((x) => x.id === el.dataset.id); if (t) openSheet(taskDetail(t)); },
   'toggle-done': async (el) => {
@@ -775,6 +788,7 @@ const actions = {
     s.target = Number(el.dataset.v); await save(); rerender();
   },
   'new-term': () => openSheet(termForm()),
+  'past-term': () => openSheet(termForm({}, true)),
   'edit-term': (el) => openSheet(termForm(state.terms.find((t) => t.id === el.dataset.id))),
   'delete-term': async (el) => {
     const t = state.terms.find((x) => x.id === el.dataset.id);
@@ -898,13 +912,19 @@ const forms = {
   term: async (f) => {
     const name = f.name.value.trim();
     if (!name) return;
-    if (f.id.value) state.terms.find((t) => t.id === f.id.value).name = name;
+    const start = f.start.value.trim();
+    if (start && !/^\d{4}-\d{2}$/.test(start)) return toast('Enter the start as year and month, like 2025-07');
+    let t;
+    if (f.id.value) Object.assign((t = state.terms.find((x) => x.id === f.id.value)), { name, start });
     else {
-      const t = { id: uid(), name };
+      t = { id: uid(), name, start };
       state.terms.push(t);
       if (f.makeCurrent && f.makeCurrent.checked) state.termId = t.id;
+      ui.openTerms[t.id] = true;
     }
-    await save(); closeSheet(); rerender(); toast(f.id.value ? 'Term renamed' : `${name} created`);
+    await save(); closeSheet();
+    if (!f.id.value && t.id !== state.termId) { tab === 'archive' ? rerender() : go('archive'); toast(`${name} added. Now add its subjects.`, 4000); return; }
+    rerender(); toast(f.id.value ? 'Term saved' : `${name} created`);
   },
   reminders: async (f) => {
     const offs = [...f.querySelectorAll('input[name="offsets"]:checked')].map((i) => Number(i.value));
@@ -962,7 +982,8 @@ async function importCSV(file) {
   let termId = $('#imp-term').value;
   if (termId === '__new') {
     const name = $('#imp-name').value.trim() || file.name.replace(/\.csv$/i, '').replace(/^.*-\s*/, '') || 'Imported term';
-    const t = { id: uid(), name }; state.terms.push(t); termId = t.id;
+    const first = items.map((i) => i.due).filter(Boolean).sort()[0];
+    const t = { id: uid(), name, start: first ? first.slice(0, 7) : '' }; state.terms.push(t); termId = t.id;
   }
   const subs = subjectsOf(termId);
   let added = 0, updated = 0;
@@ -1084,6 +1105,8 @@ async function init() {
   state.notified ||= {};
   if (!state.terms.length) { state.terms = d.terms; state.termId = d.termId; }
   if (!state.terms.some((t) => t.id === state.termId)) state.termId = state.terms[0].id;
+  const cur = state.terms.find((t) => t.id === state.termId);
+  if (cur && !cur.start) cur.start = C.isoDate().slice(0, 7);
   snap = S.snapshot(state); // what's loaded counts as unchanged
   saveState(state);
   persist();

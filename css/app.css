@@ -444,3 +444,10 @@ body.locked main { overflow: hidden; }
 .sync-dot.syncing { background: var(--pink); animation: fade 1s ease-in-out infinite alternate; }
 .sync-dot.error { background: var(--hi); }
 .sync-dot.offline { background: var(--mid); }
+
+/* archive: add a past term */
+.add-past { width: 100%; display: flex; align-items: center; gap: 14px; text-align: left; border: 1.5px dashed var(--line); background: none; color: var(--text); border-radius: var(--r-card); padding: 16px 18px; margin-bottom: 14px; transition: border-color .15s, background .15s; }
+.add-past:hover { border-color: var(--pink); background: var(--pink-dim); }
+.add-past > .ic { width: 22px; height: 22px; color: var(--pink); stroke-width: 2.3; }
+.add-past span { display: flex; flex-direction: column; }
+.add-past small { color: var(--muted); font-size: 13px; }
