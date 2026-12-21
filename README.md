@@ -25,7 +25,10 @@ and assignment scores. Terms are ordered by the month they started.
 In Google Sheets: File → Download → Comma-separated values. In U-track: Settings → Import Google Sheets CSV.
 Columns are matched by heading (Subject, Assignment, Status, Due Date, Priority Level, Type, Total Marks,
 Weightage, Where, Notes, Link, and Score/Mark if the sheet has your marks). For an old term, use
-**Import a past term** in the Archive: it goes in as a past term and doesn't change your current one. A shared weighting like `40% (3.1 - 3.2)` is split between those parts.
+**Import a past term** in the Archive: it goes in as a past term and doesn't change your current one. A shared weighting like `40% (3.1 - 3.3)` is split between those parts in proportion to their marks
+(and evenly if marks are missing); shared total marks like `70 (3.1 - 3.2)` are split too. A "Grades:" block under
+the table (`BCM 110 | 81/D`) sets each subject's final mark and grade. Importing the same sheet again updates it.
+Delete a term from the Archive with **Delete term**.
 
 ## Reminders
 Pick when to be reminded (1 week to 1 hour before) from the bell on Home. App notifications show while U-track is

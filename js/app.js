@@ -2,7 +2,7 @@
 import { loadState, saveState, persist } from './db.js';
 import * as C from './calc.js';
 import * as R from './reminders.js';
-import { readTracker } from './importer.js';
+import { readTracker, codeKey } from './importer.js';
 import * as S from './sync.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -441,6 +441,7 @@ function viewArchive() {
           <button class="btn ghost sm" data-action="import-open" data-term="${tm.id}">${ic(I.upload)}Import sheet</button>
           ${cur ? '' : `<button class="btn ghost sm" data-action="make-current" data-id="${tm.id}">Make current term</button>`}
           <button class="btn ghost sm" data-action="edit-term" data-id="${tm.id}">${ic(I.edit)}Edit term</button>
+          <button class="btn danger sm" data-action="delete-term" data-id="${tm.id}">Delete term</button>
         </div>
       </div>
     </details>`;
@@ -515,6 +516,7 @@ function taskDetail(t) {
       <div><i>Weight</i><b>${t.weight != null ? n1(t.weight) + '%' : '–'}</b></div>
       <div><i>Marks</i><b>${p != null ? `${n1(t.score)} / ${n1(t.total)} (${n1(p)}%)` : t.total != null ? `out of ${n1(t.total)}` : '–'}</b></div>
       <div class="wide"><i>Where</i><b>${esc(t.where || '–')}</b></div>
+      ${t.link && !link ? `<div class="wide"><i>Link</i><b>${esc(t.link)}</b></div>` : ''}
     </div>
     ${t.notes ? `<h3>Notes</h3><p class="notes">${esc(t.notes)}</p>` : ''}
     <div class="sheet-actions">
@@ -567,7 +569,7 @@ function termForm(t = {}, past = false) {
     <label>Started <input type="month" name="start" value="${esc(t.start || (past ? '' : thisMonth))}" max="${past ? thisMonth : ''}" placeholder="2025-07" ${past ? 'required' : ''}><span class="fine" style="margin:0">Used to put terms in order in the Archive.</span></label>
     ${t.id ? '' : `<label class="row-check"><input type="checkbox" name="makeCurrent" ${past ? '' : 'checked'}> Make it the current term</label>`}
     <button class="btn wide">${t.id ? 'Save' : past ? 'Add past term' : 'Create term'}</button>
-    ${t.id && state.terms.length > 1 ? `<button type="button" class="btn danger" data-action="delete-term" data-id="${t.id}">Delete term and everything in it</button>` : ''}
+    ${t.id ? `<button type="button" class="btn danger" data-action="delete-term" data-id="${t.id}">Delete term and everything in it</button>` : ''}
   </form>`;
 }
 
@@ -802,13 +804,18 @@ const actions = {
   'edit-term': (el) => openSheet(termForm(state.terms.find((t) => t.id === el.dataset.id))),
   'delete-term': async (el) => {
     const t = state.terms.find((x) => x.id === el.dataset.id);
-    if (!t || !confirm(`Delete ${t.name}, its subjects and assignments? This can’t be undone.`)) return;
-    const sids = new Set(subjectsOf(t.id).map((s) => s.id));
+    if (!t) return;
+    const subs = subjectsOf(t.id), sids = new Set(subs.map((s) => s.id));
+    const n = state.tasks.filter((x) => sids.has(x.subjectId)).length;
+    const what = subs.length ? ` and everything in it (${subs.length} subject${subs.length === 1 ? '' : 's'}, ${n} assignment${n === 1 ? '' : 's'})` : '';
+    if (!confirm(`Delete ${t.name}${what}? This can’t be undone.`)) return;
     state.tasks = state.tasks.filter((x) => !sids.has(x.subjectId));
     state.subjects = state.subjects.filter((s) => s.termId !== t.id);
     state.terms = state.terms.filter((x) => x !== t);
-    if (state.termId === t.id) state.termId = state.terms[state.terms.length - 1].id;
-    await save(); closeSheet(); rerender(); toast('Term deleted');
+    if (!state.terms.length) { const d = defaultState(); state.terms = d.terms; state.termId = d.termId; }
+    if (state.termId === t.id) state.termId = sortedTerms()[0].id;
+    delete ui.openTerms[t.id];
+    await save(); closeSheet(); rerender(); toast(`${t.name} deleted`);
   },
   'make-current': async (el) => { state.termId = el.dataset.id; await save(); rerender(); toast(`Now on ${term().name}`); },
   'opt-del': async (el) => {
@@ -986,9 +993,9 @@ async function importBackup(file) {
 }
 
 async function importCSV(file) {
-  let items;
-  try { items = readTracker(await file.text()); } catch (e) { return toast(e.message || 'Couldn’t read that file', 4500); }
-  if (!items.length) return toast('No assignments found in that file');
+  let items, grades;
+  try { ({ items, grades } = readTracker(await file.text())); } catch (e) { return toast(e.message || 'Couldn’t read that file', 4500); }
+  if (!items.length && !grades.length) return toast('No assignments found in that file');
   let termId = $('#imp-term').value;
   const makeCurrent = $('#imp-current').checked;
   if (termId === '__new') {
@@ -998,28 +1005,41 @@ async function importCSV(file) {
     const t = { id: uid(), name, start: /^\d{4}-\d{2}$/.test(typed) ? typed : first ? first.slice(0, 7) : '' }; state.terms.push(t); termId = t.id;
   }
   const subs = subjectsOf(termId);
-  let added = 0, updated = 0, scored = 0;
-  for (const it of items) {
-    let s = subs.find((x) => x.code.toLowerCase() === it.subject.toLowerCase());
+  let added = 0, updated = 0, scored = 0, finals = 0;
+  const subjectFor = (code) => {
+    let s = subs.find((x) => codeKey(x.code) === codeKey(code));
     if (!s) {
-      s = { id: uid(), termId, code: it.subject, name: '', color: COLORS[state.subjects.length % COLORS.length], credits: 6, target: null, final: null, letter: '' };
+      s = { id: uid(), termId, code, name: '', color: COLORS[state.subjects.length % COLORS.length], credits: 6, target: null, final: null, letter: '' };
       state.subjects.push(s); subs.push(s);
     }
+    return s;
+  };
+  // same assignment = same subject, name, type and due date (two parts can share a name)
+  const key = (t) => [t.subjectId, (t.title || '').toLowerCase(), (t.type || '').toLowerCase(), t.due || ''].join('|');
+  const existing = new Map(state.tasks.filter((t) => subs.some((x) => x.id === t.subjectId)).map((t) => [key(t), t]));
+  for (const it of items) {
+    const s = subjectFor(it.subject);
     for (const [k, list] of [['type', 'types'], ['status', 'statuses'], ['where', 'where']]) {
       if (it[k] && !state.options[list].some((o) => o.toLowerCase() === it[k].toLowerCase())) state.options[list].push(it[k]);
     }
     const data = { subjectId: s.id, title: it.title, status: it.status, due: it.due, time: '', priority: it.priority, type: it.type, total: it.total ?? it.scoreOf ?? null, weight: it.weight, where: it.where, notes: it.notes, link: it.link };
     if (it.score != null) { data.score = it.score; if (data.total == null) data.total = 100; scored++; }
-    const ex = state.tasks.find((t) => t.subjectId === s.id && t.title.toLowerCase() === it.title.toLowerCase());
-    if (ex) { Object.assign(ex, data); updated++; }
+    const ex = existing.get(key(data));
+    if (ex) { Object.assign(ex, data); existing.delete(key(data)); updated++; }
     else { state.tasks.push({ id: uid(), score: null, remind: null, ...data }); added++; }
+  }
+  for (const g of grades) {
+    const s = subjectFor(g.subject);
+    if (g.final != null) s.final = g.final;
+    if (g.letter) s.letter = g.letter;
+    finals++;
   }
   if (makeCurrent) state.termId = termId;
   ui.openTerms[termId] = true;
   await save(); closeSheet();
   const tm = state.terms.find((t) => t.id === termId);
-  const msg = `Imported ${added} assignment${added === 1 ? '' : 's'}${updated ? `, updated ${updated}` : ''}${scored ? ` (${scored} with marks)` : ''} into ${tm.name}`;
-  if (termId !== state.termId) { tab === 'archive' ? render() : go('archive'); toast(msg + '. Add final grades from the Archive.', 5000); }
+  const msg = `Imported ${added} assignment${added === 1 ? '' : 's'}${updated ? `, updated ${updated}` : ''}${scored ? ` (${scored} with marks)` : ''}${finals ? ` and ${finals} final grade${finals === 1 ? '' : 's'}` : ''} into ${tm.name}`;
+  if (termId !== state.termId) { tab === 'archive' ? render() : go('archive'); toast(msg + (finals ? '' : '. Add final grades from the Archive.'), 5000); }
   else { render(); toast(msg, 4000); }
 }
 
