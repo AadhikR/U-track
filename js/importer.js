@@ -28,6 +28,17 @@ function date(s) {
   m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
   return m ? m[0] : '';
 }
+// "78", "78/100", "39 / 50" or "78%" → score (and total when the sheet gives one)
+function score(raw, total) {
+  const s = clean(raw);
+  if (!s) return { score: null };
+  let m = s.match(/^(-?\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/);
+  if (m) return { score: parseFloat(m[1]), scoreOf: parseFloat(m[2]) };
+  m = s.match(/^(-?\d+(?:\.\d+)?)\s*%$/);
+  if (m) return total ? { score: Math.round(parseFloat(m[1]) * total) / 100 } : { score: parseFloat(m[1]), scoreOf: 100 };
+  const n = lead(s);
+  return { score: n };
+}
 const PRI = { high: 'H', h: 'H', medium: 'M', med: 'M', m: 'M', low: 'L', l: 'L' };
 
 export function readTracker(text) {
@@ -40,6 +51,8 @@ export function readTracker(text) {
     subject: col('subject'), title: col('assignment'), status: col('status'), due: col('due'),
     priority: col('priority'), type: col('type'), total: col('total'), weight: col('weight'),
     where: col('where'), notes: col('notes'), link: col('link'),
+    // older sheets may have a column for the mark you got
+    score: head.findIndex((c) => /^(score|my score|my mark|mark received|marks received|marks obtained|marks achieved|result|mark)$|score|obtained|received|achieved/.test(c) && !/total|weight/.test(c)),
   };
   const get = (r, k) => (C[k] >= 0 ? r[C[k]] : '');
   const items = [];
@@ -58,6 +71,7 @@ export function readTracker(text) {
       where: clean(get(r, 'where')),
       notes: String(get(r, 'notes') || '').trim(),
       link: clean(get(r, 'link')),
+      ...score(get(r, 'score'), lead(get(r, 'total'))),
     });
   }
   // "40% (3.1 - 3.2)" means one weighting shared by several parts: split it between them.

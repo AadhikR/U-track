@@ -24,7 +24,8 @@ and assignment scores. Terms are ordered by the month they started.
 ## Importing your Google Sheet
 In Google Sheets: File → Download → Comma-separated values. In U-track: Settings → Import Google Sheets CSV.
 Columns are matched by heading (Subject, Assignment, Status, Due Date, Priority Level, Type, Total Marks,
-Weightage, Where, Notes, Link). A shared weighting like `40% (3.1 - 3.2)` is split between those parts.
+Weightage, Where, Notes, Link, and Score/Mark if the sheet has your marks). For an old term, use
+**Import a past term** in the Archive: it goes in as a past term and doesn't change your current one. A shared weighting like `40% (3.1 - 3.2)` is split between those parts.
 
 ## Reminders
 Pick when to be reminded (1 week to 1 hour before) from the bell on Home. App notifications show while U-track is

@@ -438,13 +438,17 @@ function viewArchive() {
         <div class="sheet-actions">
           <button class="btn ghost sm" data-action="new-subject" data-term="${tm.id}">${ic(I.plus)}Add subject</button>
           ${subs.length ? `<button class="btn ghost sm" data-action="new-task" data-term="${tm.id}">${ic(I.plus)}Add assignment</button>` : ''}
+          <button class="btn ghost sm" data-action="import-open" data-term="${tm.id}">${ic(I.upload)}Import sheet</button>
           ${cur ? '' : `<button class="btn ghost sm" data-action="make-current" data-id="${tm.id}">Make current term</button>`}
           <button class="btn ghost sm" data-action="edit-term" data-id="${tm.id}">${ic(I.edit)}Edit term</button>
         </div>
       </div>
     </details>`;
   };
-  const past = `<button class="add-past" data-action="past-term">${ic(I.plus)}<span><b>Add a past term</b><small>Record subjects and final marks from earlier terms</small></span></button>`;
+  const past = `<div class="past-row">
+    <button class="add-past" data-action="past-term">${ic(I.plus)}<span><b>Add a past term</b><small>Type in subjects and final marks</small></span></button>
+    <button class="add-past" data-action="import-open" data-past="1">${ic(I.upload)}<span><b>Import a past term</b><small>From its Google Sheets tracker</small></span></button>
+  </div>`;
   return head + top + terms.map(termBlock).join('') + past;
 }
 
@@ -555,7 +559,7 @@ function subjectForm(s = {}, termId = state.termId) {
 function termForm(t = {}, past = false) {
   const thisMonth = C.isoDate().slice(0, 7);
   return `<h2 id="sheet-title">${t.id ? 'Edit term' : past ? 'Add a past term' : 'Start a new term'}</h2>
-  ${t.id ? '' : past ? '<p class="muted">For terms you’ve already finished. It goes into the Archive, where you can add its subjects, final marks and assignment scores.</p>'
+  ${t.id ? '' : past ? '<p class="muted">For terms you’ve already finished. It goes into the Archive, where you can add its subjects, final marks and assignment scores. Have it in Google Sheets? <button type="button" class="link" data-action="import-open" data-past="1">Import the sheet instead</button>.</p>'
     : '<p class="muted">Your current term and its marks move to the Archive. You can switch back any time.</p>'}
   <form class="form" data-form="term">
     <input type="hidden" name="id" value="${t.id || ''}">
@@ -649,16 +653,22 @@ function settingsSheet() {
   <p class="fine">U-track · no account, no server.</p>`;
 }
 
-function importSheet() {
-  return `<h2 id="sheet-title">Import from Google Sheets</h2>
+// opts.termId: import into that term; opts.past: the sheet is for an earlier term
+function importSheet(opts = {}) {
+  const sel = opts.termId || (opts.past ? '__new' : state.termId);
+  return `<h2 id="sheet-title">${opts.past ? 'Import a past term' : 'Import from Google Sheets'}</h2>
   <ol class="steps">
-    <li>In Google Sheets, open your tracker tab and choose <b>File → Download → Comma-separated values (.csv)</b>.</li>
+    <li>In Google Sheets, open the tracker tab for that term and choose <b>File → Download → Comma-separated values (.csv)</b>.</li>
     <li>Pick the term to put it in, then choose the file.</li>
   </ol>
-  <p class="fine">Columns are matched by their headings: Subject, Assignment, Status, Due Date, Priority Level, Type, Total Marks, Weightage, Where, Notes, Link. Subjects are created for you, each with its own colour.</p>
+  <p class="fine">Columns are matched by their headings: Subject, Assignment, Status, Due Date, Priority Level, Type, Total Marks, Weightage, Where, Notes, Link, and Score or Mark if your sheet has the marks you got. Subjects are created for you, each with its own colour. Importing the same sheet again updates it instead of doubling up.</p>
   <form class="form" data-form="noop">
-    <label>Into term <select id="imp-term"><option value="__new">A new term…</option>${termOptions(state.termId)}</select></label>
-    <label id="imp-name-l" hidden>New term name <input id="imp-name" placeholder="Y2 T1"></label>
+    <label>Into term <select id="imp-term"><option value="__new" ${sel === '__new' ? 'selected' : ''}>A new term…</option>${termOptions(sel)}</select></label>
+    <div id="imp-new" class="form" style="margin:0" ${sel === '__new' ? '' : 'hidden'}>
+      <label>New term name <input id="imp-name" placeholder="${opts.past ? 'Y1 T3' : 'Y2 T2'}"></label>
+      <label>Started <input type="month" id="imp-start" placeholder="2025-07"><span class="fine" style="margin:0">Leave empty to use the month of the earliest due date in the sheet.</span></label>
+    </div>
+    <label class="row-check"><input type="checkbox" id="imp-current" ${opts.past || (sel !== '__new' && sel !== state.termId) ? '' : 'checked'}> Make it the current term</label>
     <label class="btn wide file">Choose CSV file<input type="file" accept=".csv,text/csv" data-action="import-csv" hidden></label>
   </form>`;
 }
@@ -737,7 +747,7 @@ const actions = {
   'close-sheet': closeSheet,
   settings: () => openSheet(settingsSheet()),
   reminders: () => openSheet(remindersSheet()),
-  'import-open': () => openSheet(importSheet()),
+  'import-open': (el) => openSheet(importSheet({ termId: el && el.dataset.term, past: el && el.dataset.past === '1' })),
   'goto-tasks': (el) => { ui.show = el.dataset.show || 'todo'; ui.subj = 'all'; go('tasks'); },
   'new-task': (el) => {
     const termId = el.dataset.term || state.termId;
@@ -980,13 +990,15 @@ async function importCSV(file) {
   try { items = readTracker(await file.text()); } catch (e) { return toast(e.message || 'Couldn’t read that file', 4500); }
   if (!items.length) return toast('No assignments found in that file');
   let termId = $('#imp-term').value;
+  const makeCurrent = $('#imp-current').checked;
   if (termId === '__new') {
     const name = $('#imp-name').value.trim() || file.name.replace(/\.csv$/i, '').replace(/^.*-\s*/, '') || 'Imported term';
     const first = items.map((i) => i.due).filter(Boolean).sort()[0];
-    const t = { id: uid(), name, start: first ? first.slice(0, 7) : '' }; state.terms.push(t); termId = t.id;
+    const typed = $('#imp-start').value.trim();
+    const t = { id: uid(), name, start: /^\d{4}-\d{2}$/.test(typed) ? typed : first ? first.slice(0, 7) : '' }; state.terms.push(t); termId = t.id;
   }
   const subs = subjectsOf(termId);
-  let added = 0, updated = 0;
+  let added = 0, updated = 0, scored = 0;
   for (const it of items) {
     let s = subs.find((x) => x.code.toLowerCase() === it.subject.toLowerCase());
     if (!s) {
@@ -996,14 +1008,19 @@ async function importCSV(file) {
     for (const [k, list] of [['type', 'types'], ['status', 'statuses'], ['where', 'where']]) {
       if (it[k] && !state.options[list].some((o) => o.toLowerCase() === it[k].toLowerCase())) state.options[list].push(it[k]);
     }
-    const data = { subjectId: s.id, title: it.title, status: it.status, due: it.due, time: '', priority: it.priority, type: it.type, total: it.total, weight: it.weight, where: it.where, notes: it.notes, link: it.link };
+    const data = { subjectId: s.id, title: it.title, status: it.status, due: it.due, time: '', priority: it.priority, type: it.type, total: it.total ?? it.scoreOf ?? null, weight: it.weight, where: it.where, notes: it.notes, link: it.link };
+    if (it.score != null) { data.score = it.score; if (data.total == null) data.total = 100; scored++; }
     const ex = state.tasks.find((t) => t.subjectId === s.id && t.title.toLowerCase() === it.title.toLowerCase());
     if (ex) { Object.assign(ex, data); updated++; }
     else { state.tasks.push({ id: uid(), score: null, remind: null, ...data }); added++; }
   }
-  state.termId = termId;
-  await save(); closeSheet(); render();
-  toast(`Imported ${added} assignment${added === 1 ? '' : 's'}${updated ? `, updated ${updated}` : ''}`, 4000);
+  if (makeCurrent) state.termId = termId;
+  ui.openTerms[termId] = true;
+  await save(); closeSheet();
+  const tm = state.terms.find((t) => t.id === termId);
+  const msg = `Imported ${added} assignment${added === 1 ? '' : 's'}${updated ? `, updated ${updated}` : ''}${scored ? ` (${scored} with marks)` : ''} into ${tm.name}`;
+  if (termId !== state.termId) { tab === 'archive' ? render() : go('archive'); toast(msg + '. Add final grades from the Archive.', 5000); }
+  else { render(); toast(msg, 4000); }
 }
 
 // ---------- reminders loop ----------
@@ -1028,7 +1045,7 @@ document.addEventListener('change', async (e) => {
   const el = e.target;
   if (el.matches('input[data-action="import"]') && el.files[0]) importBackup(el.files[0]);
   if (el.matches('input[data-action="import-csv"]') && el.files[0]) importCSV(el.files[0]);
-  if (el.matches('#imp-term')) $('#imp-name-l').hidden = el.value !== '__new';
+  if (el.matches('#imp-term')) $('#imp-new').hidden = el.value !== '__new';
   if (el.matches('select[data-action="sort"]')) { ui.sort = el.value; rerender(); }
   if (el.matches('select[data-combo]')) {
     const inp = el.parentElement.querySelector('input');
