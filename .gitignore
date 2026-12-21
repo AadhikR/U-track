@@ -1,0 +1,3 @@
+.claude/
+*.csv
+*-backup-*.json

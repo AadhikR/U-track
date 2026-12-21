@@ -1,0 +1,38 @@
+# U-track
+
+A uni assignment tracker that runs as an installable web app (PWA) on phone and laptop.
+No account, no server: everything is stored on your device (IndexedDB).
+
+**Open it:** https://aadhikr.github.io/U-track/
+
+## Sections
+- **Home**: term progress, what's due this week, overdue work, next deadlines and a card per subject.
+- **Assignments**: filter by subject, to do / done, sort by due date, priority or subject. Each assignment has
+  status, due date and time, days left, priority (High red, Medium yellow, Low green), type, total marks, your score,
+  weighting, where to submit, link and notes. Status, type and "where" lists take new options from the dropdown
+  ("+ Add new…") or Settings. Each subject has its own colour and a final grade.
+- **Calendar**: month view with deadlines in subject colours. "Add to my calendar" exports an `.ics` file with alarms.
+- **Mark calculator**: pulls weightings and scores from your assignments, shows what you've banked and the average
+  you need on the rest to hit a target (Pass, Credit, Distinction, HD or a custom %), with what-if scores.
+- **Archive**: every term, its subjects, final marks, grades and WAM, with each assignment's score.
+
+## Terms
+Settings → Start a new term. The old term stays in the Archive; switch back any time.
+
+## Importing your Google Sheet
+In Google Sheets: File → Download → Comma-separated values. In U-track: Settings → Import Google Sheets CSV.
+Columns are matched by heading (Subject, Assignment, Status, Due Date, Priority Level, Type, Total Marks,
+Weightage, Where, Notes, Link). A shared weighting like `40% (3.1 - 3.2)` is split between those parts.
+
+## Reminders
+Pick when to be reminded (1 week to 1 hour before) from the bell on Home. App notifications show while U-track is
+open or running in the background. For reminders that always arrive, use **Add to my calendar**: the exported
+events carry the same alarms, and your phone's or laptop's calendar delivers them.
+On iPhone, notifications need U-track added to the Home Screen first.
+
+## Backup
+Removing the Home Screen app deletes its data. Settings → Save backup writes a JSON file; Restore from file merges it back.
+Keep your exports out of this repo: it's public.
+
+## Updating
+Edit files, bump `CACHE` in `sw.js`, commit and push. Test locally with `python -m http.server` in this folder.
