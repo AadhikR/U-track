@@ -10,6 +10,8 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const n1 = (n) => (n == null ? '–' : String(C.round(n, 1)));
 
+// Bump together with CACHE in sw.js on every release; shown at the bottom of Settings.
+const VERSION = 8;
 const COLORS = ['#F9AFBE', '#7CC6FE', '#A78BFA', '#FACC15', '#4ADE80', '#FB923C', '#2DD4BF', '#F472B6', '#E879F9', '#94A3B8'];
 const PRI = { H: 'High', M: 'Medium', L: 'Low' };
 const DONE_DEFAULT = ['Submitted', 'Completed', 'Graded'];
@@ -662,7 +664,7 @@ function settingsSheet() {
     </div>
   </div>
   <div class="settings-sec"><h3>Reset</h3><div class="sheet-actions"><button class="btn danger" data-action="wipe">Erase all data</button></div></div>
-  <p class="fine">U-track · no account, no server.</p>`;
+  <p class="fine">U-track version ${VERSION} · updates install by themselves when you open the app.</p>`;
 }
 
 // opts.termId: import into that term; opts.past: the sheet is for an earlier term
@@ -720,9 +722,11 @@ function openSheet(html, mount) {
   const first = $('#sheet-body input:not([type=hidden]):not([type=radio]):not([type=checkbox]), #sheet-body button');
   if (first && !('ontouchstart' in window)) first.focus();
 }
+let reloadPending = null;
 function closeSheet() {
   const sh = $('#sheet');
   if (sh.hidden) return;
+  if (reloadPending) { setTimeout(reloadPending, 250); }
   sh.classList.remove('open');
   document.body.classList.remove('locked');
   setTimeout(() => { sh.hidden = true; $('#sheet-body').innerHTML = ''; }, 220);
@@ -1170,7 +1174,19 @@ async function init() {
   runReminders();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { runReminders(); rerender(); } });
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    // iPhone keeps Home Screen apps running in the background, so a resumed app would keep old code.
+    // Check for a new version on every return to the app, and reload once it has installed.
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').then((reg) => {
+      const check = () => reg.update().catch(() => {});
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+      setInterval(check, 30 * 60000);
+    }).catch(() => {});
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloadPending) return; // first install, not an update
+      reloadPending = () => location.reload();
+      if ($('#sheet').hidden) reloadPending(); else toast('Update ready. It installs when you close this panel.', 4000);
+    });
     navigator.serviceWorker.addEventListener('message', (e) => {
       const t = e.data && state.tasks.find((x) => x.id === e.data.open);
       if (t) openSheet(taskDetail(t));

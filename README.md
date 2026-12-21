@@ -50,4 +50,5 @@ Removing the Home Screen app deletes its data. Settings → Save backup writes a
 Keep your exports out of this repo: it's public.
 
 ## Updating
-Edit files, bump `CACHE` in `sw.js`, commit and push. Test locally with `python -m http.server` in this folder.
+Edit files, bump `CACHE` in `sw.js` and `VERSION` in `js/app.js` (same number), commit and push. Open apps reload
+themselves when they next come back to the front. Test locally with `python -m http.server` in this folder.

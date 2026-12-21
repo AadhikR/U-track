@@ -1,6 +1,6 @@
 // Offline support. App files: network first (so updates show up), cache as fallback.
 // Fonts: cache first. Bump CACHE when publishing to clear old copies.
-const CACHE = 'u-track-v7';
+const CACHE = 'u-track-v8';
 const SHELL = [
   './', './index.html', './css/app.css', './manifest.webmanifest',
   './js/app.js', './js/calc.js', './js/db.js', './js/importer.js', './js/reminders.js', './js/sync.js', './js/firebase-config.js',
