@@ -11,7 +11,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const n1 = (n) => (n == null ? '–' : String(C.round(n, 1)));
 
 // Bump together with CACHE in sw.js on every release; shown at the bottom of Settings.
-const VERSION = 8;
+const VERSION = 9;
 const COLORS = ['#F9AFBE', '#7CC6FE', '#A78BFA', '#FACC15', '#4ADE80', '#FB923C', '#2DD4BF', '#F472B6', '#E879F9', '#94A3B8'];
 const PRI = { H: 'High', M: 'Medium', L: 'Low' };
 const DONE_DEFAULT = ['Submitted', 'Completed', 'Graded'];
@@ -20,7 +20,7 @@ function defaultState() {
   const termId = uid();
   return {
     v: 1,
-    terms: [{ id: termId, name: 'Current term', start: C.isoDate().slice(0, 7) }],
+    terms: [{ id: termId, name: 'Current term', start: C.isoDate(), end: '' }],
     termId,
     subjects: [],
     tasks: [],
@@ -102,9 +102,30 @@ function refreshAccount() {
 // ---------- lookups ----------
 const term = () => state.terms.find((t) => t.id === state.termId) || state.terms[0];
 // Terms newest first, by the month they started (terms without one sort as oldest).
-const sortedTerms = () => state.terms.map((t, i) => [t, i]).sort((a, b) => (b[0].start || '').localeCompare(a[0].start || '') || b[1] - a[1]).map(([t]) => t);
+const sortedTerms = () => state.terms.map((t, i) => [t, i]).sort((a, b) => termStart(b[0]).localeCompare(termStart(a[0])) || b[1] - a[1]).map(([t]) => t);
 const termOptions = (sel) => sortedTerms().map((t) => `<option value="${t.id}" ${t.id === sel ? 'selected' : ''}>${esc(t.name)}</option>`).join('');
 const monthLabel = (ym) => { if (!/^\d{4}-\d{2}$/.test(ym || '')) return ''; const [y, m] = ym.split('-').map(Number); return `${C.MONTHS[m - 1].slice(0, 3)} ${y}`; };
+// Term dates: start is YYYY-MM-DD (older terms may only have YYYY-MM), end is YYYY-MM-DD or empty.
+const termStart = (t) => (/^\d{4}-\d{2}$/.test(t.start || '') ? t.start + '-01' : t.start || '');
+const termEnded = (t, today = C.isoDate()) => !!t.end && t.end < today;
+const termUpcoming = (t, today = C.isoDate()) => !!termStart(t) && termStart(t) > today;
+const daysTo = (iso) => Math.round((C.parseISO(iso) - C.parseISO(C.isoDate())) / 86400000);
+function termRange(t) {
+  const s = termStart(t);
+  if (!s) return t.end ? `Ends ${C.fmtDate(t.end, false)}` : '';
+  const from = /^\d{4}-\d{2}$/.test(t.start) ? monthLabel(t.start) : C.fmtDate(s, false);
+  return t.end ? `${from} – ${C.fmtDate(t.end, false)}` : `From ${from}`;
+}
+// When the current term's end date has passed, move on to the term that's running now (or the next one
+// that has started). Returns the ended term, so the caller can say what happened.
+function rollTerm() {
+  const cur = term(), today = C.isoDate();
+  if (!cur || !termEnded(cur, today)) return null;
+  const next = sortedTerms().find((t) => t !== cur && !termEnded(t, today) && !termUpcoming(t, today) && termStart(t) >= termStart(cur));
+  if (!next) return null;
+  state.termId = next.id;
+  return { from: cur, to: next };
+}
 const subjectsOf = (termId) => state.subjects.filter((s) => s.termId === termId);
 const curSubjects = () => subjectsOf(state.termId);
 const subjectOf = (t) => state.subjects.find((s) => s.id === t.subjectId);
@@ -193,13 +214,36 @@ function emptyStart() {
   </section>`;
 }
 
+function termLeft() {
+  const t = term();
+  if (!t.end || termEnded(t)) return '';
+  const n = daysTo(t.end);
+  return n === 0 ? ' · last day of term' : ` · ${n} day${n === 1 ? '' : 's'} left in term`;
+}
+// Shown once the current term's end date has passed and no later term has started yet.
+function termOverBanner() {
+  const t = term();
+  if (!termEnded(t)) return '';
+  const next = sortedTerms().filter((x) => x !== t && termUpcoming(x)).pop();
+  return `<section class="card term-over">
+    <div><b>${esc(t.name)} ended on ${C.fmtDate(t.end, false)}</b>
+    <p class="muted">${next ? `${esc(next.name)} takes over on ${C.fmtDate(termStart(next), false)}. Until then you can still finish off and mark ${esc(t.name)} here.`
+      : `It's kept in the Archive with its marks. Start your next term and ${esc(t.name)} moves there.`}</p></div>
+    <div class="sheet-actions">
+      ${next ? `<button class="btn ghost sm" data-action="make-current" data-id="${next.id}">Switch now</button>` : `<button class="btn sm" data-action="new-term">${ic(I.plus)}Start next term</button>`}
+      <button class="btn ghost sm" data-action="edit-term" data-id="${t.id}">${ic(I.edit)}Change dates</button>
+    </div>
+  </section>`;
+}
+
 // ---------- HOME ----------
 function viewHome() {
   const subs = curSubjects(), tasks = curTasks();
   const greet = (() => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; })();
   const head = header(`${greet}${state.settings.name ? ', ' + esc(state.settings.name) : ''}`,
-    `${esc(term().name)} · ${C.fmtDate(C.isoDate())}`,
-    `<button class="icon-btn" data-action="reminders" aria-label="Reminders">${ic(I.bell)}${state.settings.remind.on && R.permission() === 'granted' ? '<i class="dot"></i>' : ''}</button>${gearBtn}`);
+    `${esc(term().name)} · ${C.fmtDate(C.isoDate())}${termLeft()}`,
+    `<button class="icon-btn" data-action="reminders" aria-label="Reminders">${ic(I.bell)}${state.settings.remind.on && R.permission() === 'granted' ? '<i class="dot"></i>' : ''}</button>${gearBtn}`)
+    + termOverBanner();
   if (!subs.length) return head + emptyStart();
 
   const done = tasks.filter(isDone).length, open = tasks.filter((t) => !isDone(t));
@@ -431,7 +475,7 @@ function viewArchive() {
     const subs = subjectsOf(tm.id), w = C.wam(subs), cur = tm.id === state.termId;
     const open = ui.openTerms[tm.id] ?? cur;
     return `<details class="card term" ${open ? 'open' : ''} data-term="${tm.id}">
-      <summary><span><b>${esc(tm.name)}</b>${cur ? '<span class="cur">Current</span>' : ''}<small class="muted">${tm.start ? monthLabel(tm.start) + ' · ' : ''}${subs.length} subject${subs.length === 1 ? '' : 's'}</small></span>
+      <summary><span><b>${esc(tm.name)}</b>${cur && !termEnded(tm) ? '<span class="cur">Current</span>' : termEnded(tm) ? '<span class="cur ended">Ended</span>' : termUpcoming(tm) ? '<span class="cur soon">Upcoming</span>' : ''}<small class="muted">${termRange(tm) ? termRange(tm) + ' · ' : ''}${subs.length} subject${subs.length === 1 ? '' : 's'}</small></span>
         <span class="term-wam">${w == null ? '' : `<b>${n1(w)}</b><small>WAM</small>`}${ic(I.right, 'chev')}</span></summary>
       <div class="term-body">
         ${subs.length ? subs.map((s) => {
@@ -571,14 +615,18 @@ function subjectForm(s = {}, termId = state.termId) {
 }
 
 function termForm(t = {}, past = false) {
-  const thisMonth = C.isoDate().slice(0, 7);
+  const today = C.isoDate();
   return `<h2 id="sheet-title">${t.id ? 'Edit term' : past ? 'Add a past term' : 'Start a new term'}</h2>
   ${t.id ? '' : past ? '<p class="muted">For terms you’ve already finished. It goes into the Archive, where you can add its subjects, final marks and assignment scores. Have it in Google Sheets? <button type="button" class="link" data-action="import-open" data-past="1">Import the sheet instead</button>.</p>'
     : '<p class="muted">Your current term and its marks move to the Archive. You can switch back any time.</p>'}
   <form class="form" data-form="term">
     <input type="hidden" name="id" value="${t.id || ''}">
     <label>Name <input name="name" required value="${esc(t.name || '')}" placeholder="${past ? 'Y1 T2' : 'Y2 T2'}"></label>
-    <label>Started <input type="month" name="start" value="${esc(t.start || (past ? '' : thisMonth))}" max="${past ? thisMonth : ''}" placeholder="2025-07" ${past ? 'required' : ''}><span class="fine" style="margin:0">Used to put terms in order in the Archive.</span></label>
+    <div class="two">
+      <label>Starts <input type="date" name="start" value="${esc(t.id ? termStart(t) : past ? '' : today)}" ${past ? `max="${today}" required` : ''}></label>
+      <label>Ends <input type="date" name="end" value="${esc(t.end || '')}" ${past ? `max="${today}"` : ''}></label>
+    </div>
+    <p class="fine" style="margin:0">The day after the end date, the term moves to the Archive and your next term takes over. Leave the end empty if you don’t know it yet.</p>
     ${t.id ? '' : `<label class="row-check"><input type="checkbox" name="makeCurrent" ${past ? '' : 'checked'}> Make it the current term</label>`}
     <button class="btn wide">${t.id ? 'Save' : past ? 'Add past term' : 'Create term'}</button>
     ${t.id ? `<button type="button" class="btn danger" data-action="delete-term" data-id="${t.id}">Delete term and everything in it</button>` : ''}
@@ -943,19 +991,21 @@ const forms = {
   term: async (f) => {
     const name = f.name.value.trim();
     if (!name) return;
-    const start = f.start.value.trim();
-    if (start && !/^\d{4}-\d{2}$/.test(start)) return toast('Enter the start as year and month, like 2025-07');
+    const start = f.start.value.trim(), end = f.end.value.trim(), iso = /^\d{4}-\d{2}-\d{2}$/;
+    if ((start && !iso.test(start)) || (end && !iso.test(end))) return toast('Pick the dates from the date picker');
+    if (start && end && end < start) return toast('The end date is before the start date');
     let t;
-    if (f.id.value) Object.assign((t = state.terms.find((x) => x.id === f.id.value)), { name, start });
+    if (f.id.value) Object.assign((t = state.terms.find((x) => x.id === f.id.value)), { name, start, end });
     else {
-      t = { id: uid(), name, start };
+      t = { id: uid(), name, start, end };
       state.terms.push(t);
       if (f.makeCurrent && f.makeCurrent.checked) state.termId = t.id;
       ui.openTerms[t.id] = true;
     }
     await save(); closeSheet();
     if (!f.id.value && t.id !== state.termId) { tab === 'archive' ? rerender() : go('archive'); toast(`${name} added. Now add its subjects.`, 4000); return; }
-    rerender(); toast(f.id.value ? 'Term saved' : `${name} created`);
+    const rolled = await checkTermEnd();
+    rerender(); if (!rolled) toast(f.id.value ? 'Term saved' : `${name} created`);
   },
   reminders: async (f) => {
     const offs = [...f.querySelectorAll('input[name="offsets"]:checked')].map((i) => Number(i.value));
@@ -1059,6 +1109,15 @@ async function importCSV(file) {
 
 // ---------- reminders loop ----------
 let remindTimer;
+// Move past an ended term. Runs on open, on return to the app and after a term's dates change.
+async function checkTermEnd(quiet = false) {
+  const r = rollTerm();
+  if (!r) return false;
+  await save();
+  if (!quiet) toast(`${r.from.name} has ended and is in the Archive. Now on ${r.to.name}.`, 5000);
+  return true;
+}
+
 function runReminders() {
   clearInterval(remindTimer);
   const go = () => { if (R.tick(state, isDone, subjectOf)) save(); };
@@ -1157,7 +1216,7 @@ async function init() {
   if (!state.terms.length) { state.terms = d.terms; state.termId = d.termId; }
   if (!state.terms.some((t) => t.id === state.termId)) state.termId = state.terms[0].id;
   const cur = state.terms.find((t) => t.id === state.termId);
-  if (cur && !cur.start) cur.start = C.isoDate().slice(0, 7);
+  if (cur && !cur.start) cur.start = C.isoDate();
   snap = S.snapshot(state); // what's loaded counts as unchanged
   saveState(state);
   persist();
@@ -1169,10 +1228,11 @@ async function init() {
   fixTopInset();
   window.addEventListener('resize', fixTopInset);
   if (!views[tab]) tab = 'home';
+  await checkTermEnd();
   render();
   openFromHash();
   runReminders();
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { runReminders(); rerender(); } });
+  document.addEventListener('visibilitychange', async () => { if (!document.hidden) { await checkTermEnd(); runReminders(); rerender(); } });
   if ('serviceWorker' in navigator) {
     // iPhone keeps Home Screen apps running in the background, so a resumed app would keep old code.
     // Check for a new version on every return to the app, and reload once it has installed.

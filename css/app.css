@@ -265,6 +265,12 @@ p.empty.card { padding: 18px; }
 .term > summary > span:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .term > summary b { font-size: 19px; }
 .cur { font-size: 11.5px; font-weight: 800; color: var(--pink-ink); background: var(--pink); border-radius: 999px; padding: 2px 9px; }
+.cur.ended { color: var(--muted, #9C979B); background: var(--card-3); }
+.cur.soon { color: var(--pink); background: transparent; box-shadow: inset 0 0 0 1px var(--pink); }
+.term-over { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; box-shadow: inset 0 0 0 1px rgba(249, 175, 190, .35); }
+.term-over b { font-size: 15px; }
+.term-over p { margin: 4px 0 0; }
+.term-over .sheet-actions { margin: 0; }
 .term-wam { display: flex; align-items: center; gap: 10px; }
 .term-wam b { font-size: 22px; }
 .term-wam small { color: var(--muted); font-weight: 700; margin-left: 3px; }
